@@ -32206,7 +32206,19 @@ class NextcloudFilePicker extends ScopedElementsMixin(DBPLitElement) {
         // see https://github.com/perry-mitchell/webdav-client#getdirectorycontents
 
         this.webDavClient
-            .getDirectoryContents(path, {details: true})
+            .getDirectoryContents(path, {details: true, data: "<?xml version=\"1.0\"?>" +
+                    "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">" +
+                    "  <d:prop>" +
+                    "        <d:getlastmodified />" +
+                    "        <d:resourcetype />" +
+                    "        <d:getcontenttype />" +
+                    "        <d:getcontentlength />" +
+                    "        <d:getetag />" +
+                    "        <oc:fileid />" +
+                    "        <oc:id />" +
+                    "        <oc:permissions />" +
+                    "  </d:prop>" +
+                    "</d:propfind>"})
             .then(contents => {
                 console.log("contents", contents);
                 this.loading = false;

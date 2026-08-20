@@ -48,6 +48,12 @@
                 <textarea id="output2" readonly></textarea>
             </div>
         </div>
+        <div class="form-group">
+            <label for="output3">File ids parsed from the PROPFIND response</label>
+            <div class="input-group mb-3">
+                <textarea id="output3" readonly></textarea>
+            </div>
+        </div>
     </div>
 
     <!-- see https://github.com/digital-blueprint/toolkit/tree/main/packages/file-handling#filesource -->
@@ -63,14 +69,74 @@
     const outputArea = document.querySelector("#output-area");
     const output = document.querySelector("#output");
     const output2 = document.querySelector("#output2");
+    const output3 = document.querySelector("#output3");
     const appUrl = document.querySelector("#app-url");
     const webdavUrl = document.querySelector("#webdav-url");
     const fileSource = document.querySelector("#file-source");
+
+    const NS_DAV = "DAV:";
+    const NS_OWNCLOUD = "http://owncloud.org/ns";
+
+    // Nextcloud only returns the file ids if we ask for them explicitly, so we send a
+    // PROPFIND body instead of relying on the default property set
+    const propfindBody = `<?xml version="1.0"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+    <d:prop>
+        <d:getlastmodified/>
+        <d:resourcetype/>
+        <d:getcontenttype/>
+        <d:getcontentlength/>
+        <d:getetag/>
+        <oc:fileid/>
+        <oc:id/>
+        <oc:permissions/>
+    </d:prop>
+</d:propfind>`;
+
+    /**
+     * Extracts the file ids from a PROPFIND multistatus response.
+     *
+     * oc:fileid is the plain internal file id, while oc:id is that same id zero-padded
+     * to 8 characters with the instance id appended, so we get the instance id for free.
+     */
+    function parseFileIds(xml) {
+        const doc = new DOMParser().parseFromString(xml, "application/xml");
+
+        return Array.from(doc.getElementsByTagNameNS(NS_DAV, "response")).map(response => {
+            const href = response.getElementsByTagNameNS(NS_DAV, "href")[0];
+            const fileId = response.getElementsByTagNameNS(NS_OWNCLOUD, "fileid")[0];
+            const davId = response.getElementsByTagNameNS(NS_OWNCLOUD, "id")[0];
+
+            // properties the server could not resolve are echoed back empty in a 404 propstat
+            if (!href || !fileId || !davId || fileId.textContent === "") {
+                return null;
+            }
+
+            // oc:id is sprintf('%08d', fileid) . instanceid, so the padding is 8 characters
+            // or the length of the file id, whichever is longer
+            const paddedLength = Math.max(8, fileId.textContent.length);
+
+            if (davId.textContent.length <= paddedLength) {
+                return null;
+            }
+
+            const instanceId = davId.textContent.slice(paddedLength);
+
+            return {
+                href: decodeURIComponent(href.textContent),
+                fileId: fileId.textContent,
+                instanceId: instanceId,
+                // the composite id the WOPI endpoints of Nextcloud Office expect
+                wopiFileId: fileId.textContent + "_" + instanceId,
+            };
+        }).filter(entry => entry !== null);
+    }
 
     function login() {
         outputArea.classList.remove("hidden");
         output.value = "";
         output2.value = "";
+        output3.value = "";
 
         // open auth window of WebAppPassword application
         wnd = window.open(appUrl.value + "?target-origin=" + encodeURIComponent(window.location.href), "Nextcloud Login",
@@ -98,12 +164,15 @@
             // set auth header from data received by WebAppPassword application
             let headers = new Headers();
             headers.set('Authorization', 'Basic ' + btoa(data.loginName + ":" + data.token));
+            headers.set('Content-Type', 'application/xml; charset=utf-8');
+            headers.set('Depth', '1');
 
             // do PROPFIND WebDAV request
             fetch(webdavUrl.value + "/" + data.loginName, {
                 method: 'PROPFIND', // *GET, POST, PUT, DELETE, etc.
                 cache: 'no-cache', // *default, no-cache, reload, force-cache, only-if-cached
-                headers: headers
+                headers: headers,
+                body: propfindBody
             })
                 .then(result => {
                     if (!result.ok) throw result;
@@ -112,6 +181,7 @@
                 })
                 .then((xml) => {
                     output2.value = xml;
+                    output3.value = JSON.stringify(parseFileIds(xml), null, 2);
                 }).catch(error => {
                     output2.value = error.message;
                     console.error(error);

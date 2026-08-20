@@ -346,6 +346,8 @@ export class NextcloudFilePicker extends ScopedElementsMixin(DBPLitElement) {
                     "        <d:getcontenttype />" +
                     "        <d:getcontentlength />" +
                     "        <d:getetag />" +
+                    "        <oc:fileid />" +
+                    "        <oc:id />" +
                     "        <oc:permissions />" +
                     "        <nc:acl-list>" +
                     "           <nc:acl>" +
